@@ -1,0 +1,27 @@
+name: ZyreShop
+main: fun.zyremc.shop.ZyreShopPlugin
+version: 3.4.0
+website: https://zyremc.fun
+author: N7on
+description: Premium editable server shop for ZyreMC
+softdepend: [Vault, PlaceholderAPI, floodgate, Geyser-Spigot, Essentials, CMI, LuckPerms, CoinsEngine]
+commands:
+  shop:
+    description: Open the ZyreMC server shop
+    usage: /shop [category]
+    aliases: [store]
+  sellall:
+    description: Sell all configured sellable items
+    usage: /sellall [material]
+  zyreshop:
+    description: ZyreShop administration
+    usage: /zyreshop reload
+permissions:
+  zyreshop.use:
+    default: true
+  zyreshop.sellall:
+    default: true
+  zyreshop.admin:
+    default: op
+  zyreshop.bypasscooldown:
+    default: op

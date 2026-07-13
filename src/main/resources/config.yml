@@ -1,0 +1,176 @@
+settings:
+  title: '&8ZyreMC Shop'
+  rows: 3
+  currency-symbol: '$'
+  decimal-format: '#,##0.##'
+  transaction-cooldown-ms: 250
+  sounds: true
+  close-after-transaction: false
+  log-transactions: true
+  sell-damaged-items: false
+  require-vault: true
+
+messages:
+  prefix: '&b&lZYRE &8» &f'
+  no-permission: '&cYou do not have permission.'
+  players-only: '&cOnly players can use this command.'
+  economy-missing: '&cNo Vault-compatible economy provider was found.'
+  reloaded: '&aZyreShop configuration reloaded.'
+  category-missing: '&cThat shop category does not exist.'
+  insufficient-money: '&cYou need &f%price% &cto buy this.'
+  inventory-full: '&cYour inventory is full.'
+  bought: '&aBought &f%amount%x %item% &afor &f%price%&a.'
+  sold: '&aSold &f%amount%x %item% &afor &f%price%&a.'
+  nothing-to-sell: '&cYou do not have any sellable items.'
+  sell-disabled: '&cThis item cannot be sold.'
+  buy-disabled: '&cThis item cannot be purchased.'
+  unsupported-item: '&cThat item is unavailable on this Minecraft version.'
+  cooldown: '&cPlease slow down.'
+
+buttons:
+  filler:
+    material: BLACK_STAINED_GLASS_PANE,STAINED_GLASS_PANE
+    name: ' '
+  back:
+    material: ARROW
+    name: '&cBack'
+    lore:
+      - '&7Return to categories.'
+  close:
+    material: BARRIER,REDSTONE_BLOCK
+    name: '&cClose'
+  previous:
+    material: PAPER
+    name: '&ePrevious Page'
+  next:
+    material: PAPER
+    name: '&eNext Page'
+
+categories:
+  blocks:
+    slot: 10
+    name: '&b&lBLOCKS'
+    icon: GRASS_BLOCK,GRASS
+    lore:
+      - '&8▪ &7Building blocks and materials'
+      - ''
+      - '&eClick to browse'
+  farming:
+    slot: 11
+    name: '&a&lFARMING'
+    icon: WHEAT
+    lore:
+      - '&8▪ &7Crops, seeds and farm goods'
+      - ''
+      - '&eClick to browse'
+  food:
+    slot: 12
+    name: '&6&lFOOD'
+    icon: COOKED_BEEF
+    lore:
+      - '&8▪ &7Food and ingredients'
+      - ''
+      - '&eClick to browse'
+  ores:
+    slot: 13
+    name: '&e&lORES & MINERALS'
+    icon: DIAMOND
+    lore:
+      - '&8▪ &7Ores, ingots and gems'
+      - ''
+      - '&eClick to browse'
+  redstone:
+    slot: 14
+    name: '&c&lREDSTONE'
+    icon: REDSTONE
+    lore:
+      - '&8▪ &7Redstone components'
+      - ''
+      - '&eClick to browse'
+  decoration:
+    slot: 15
+    name: '&d&lDECORATION'
+    icon: PAINTING
+    lore:
+      - '&8▪ &7Decorative items'
+      - ''
+      - '&eClick to browse'
+  mobs:
+    slot: 16
+    name: '&5&lMOB DROPS'
+    icon: ROTTEN_FLESH
+    lore:
+      - '&8▪ &7Common mob drops'
+      - ''
+      - '&eClick to browse'
+  workstations:
+    slot: 20
+    name: '&9&lWORKSTATIONS'
+    icon: CRAFTING_TABLE,WORKBENCH
+    lore:
+      - '&8▪ &7Utility and workstation blocks'
+      - ''
+      - '&eClick to browse'
+  misc:
+    slot: 24
+    name: '&f&lMISCELLANEOUS'
+    icon: CHEST
+    lore:
+      - '&8▪ &7Useful special items'
+      - ''
+      - '&eClick to browse'
+
+auto-catalog:
+  clean-generated-on-startup: true
+
+  # Adds missing safe vanilla blocks/items to shops.yml on startup.
+  # Existing entries and owner-edited prices are NEVER overwritten.
+  enabled: true
+
+  # Generated items are buyable but not sellable by default. This prevents
+  # accidental money farms. You can enable selling per item in shops.yml.
+  enable-generated-selling: false
+
+  # Exact items that must stay rare or should never appear in the admin shop.
+  # Remove an entry here only when you intentionally want it auto-added.
+  blocked-materials:
+    - ELYTRA
+    - NETHER_STAR
+    - DRAGON_EGG
+    - SPAWNER
+    - TRIAL_SPAWNER
+    - VAULT
+    - OMINOUS_TRIAL_KEY
+    - TRIAL_KEY
+    - MACE
+    - HEAVY_CORE
+    - TRIDENT
+    - BEACON
+    - NETHERITE_INGOT
+    - NETHERITE_BLOCK
+    - ANCIENT_DEBRIS
+    - COMMAND_BLOCK
+    - CHAIN_COMMAND_BLOCK
+    - REPEATING_COMMAND_BLOCK
+    - COMMAND_BLOCK_MINECART
+    - STRUCTURE_BLOCK
+    - STRUCTURE_VOID
+    - JIGSAW
+    - BARRIER
+    - BEDROCK
+    - DEBUG_STICK
+    - LIGHT
+    - END_PORTAL_FRAME
+    - END_PORTAL
+    - NETHER_PORTAL
+    - REINFORCED_DEEPSLATE
+    - BUNDLE
+
+  # Wildcards: *_SPAWN_EGG means anything ending in _SPAWN_EGG.
+  blocked-patterns:
+    - '*_SPAWN_EGG'
+    - '*_HEAD'
+    - '*_SKULL'
+    - '*_MUSIC_DISC'
+    - 'MUSIC_DISC_*'
+    - '*_ARMOR_TRIM_SMITHING_TEMPLATE'
