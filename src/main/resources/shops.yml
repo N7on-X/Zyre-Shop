@@ -99,11 +99,11 @@ workstations:
 misc:
   title: '&8Shop: Miscellaneous'
   items:
-    name_tag: { material: 'NAME_TAG', buy: 500.0, sell: 100.0 }
-    saddle: { material: 'SADDLE', buy: 650.0, sell: 130.0 }
+    name_tag: { material: 'NAME_TAG', buy: 500.0, sell: 3.0 }
+    saddle: { material: 'SADDLE', buy: 650.0, sell: 30.0 }
     lead: { material: 'LEAD,LEASH', buy: 80.0, sell: 16.0 }
     experience_bottle: { material: 'EXPERIENCE_BOTTLE,EXP_BOTTLE', buy: 90.0, sell: -1 }
-    firework_rocket: { material: 'FIREWORK_ROCKET,FIREWORK', buy: 120.0, sell: 20.0 }
+    firework_rocket: { material: 'FIREWORK_ROCKET,FIREWORK', buy: 120.0, sell: 2.0 }
     firework_star: { material: 'FIREWORK_STAR,FIREWORK_CHARGE', buy: 350.0, sell: -1 }
 
     totem_of_undying: { material: 'TOTEM_OF_UNDYING,TOTEM', buy: 18000.0, sell: 3500.0 }

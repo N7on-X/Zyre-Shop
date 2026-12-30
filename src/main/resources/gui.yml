@@ -1,14 +1,13 @@
-# ZyreShop 3.3.0 — premium compact GUI
-# Original ZyreMC configuration inspired by clean premium shop UX.
-# Everything below is editable. Run /zyreshop reload after changes.
+# Shop menus. Run /astershop reload after changes.
 # Slots are 0-based.
 
 text:
   unavailable: '&cUnavailable'
+  sell-title: '<dark_gray>Put items here to sell'
 
 menus:
   categories:
-    title: '&8&lSERVER SHOP'
+    title: '<dark_gray><bold>Shop'
     size: 27
     filler:
       enabled: true

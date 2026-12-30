@@ -1,4 +1,4 @@
-package fun.zyremc.shop;
+package io.github.n7onx.astershop;
 
 import org.bukkit.inventory.Inventory;
 

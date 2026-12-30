@@ -1,27 +1,43 @@
-name: ZyreShop
-main: fun.zyremc.shop.ZyreShopPlugin
-version: 3.4.0
-website: https://zyremc.fun
+name: AsterShop
+version: '${project.version}'
+main: io.github.n7onx.astershop.AsterShop
+description: ${project.description}
 author: N7on
-description: Premium editable server shop for ZyreMC
-softdepend: [Vault, PlaceholderAPI, floodgate, Geyser-Spigot, Essentials, CMI, LuckPerms, CoinsEngine]
+api-version: '26.4'
+depend: [Vault]
+softdepend: [AsterEconomy, Essentials, CMI, CoinsEngine]
 commands:
   shop:
-    description: Open the ZyreMC server shop
-    usage: /shop [category]
     aliases: [store]
+    description: Open the shop, a category, or search for an item
+    usage: /shop [category | search <item>]
+    permission: astershop.use
   sellall:
-    description: Sell all configured sellable items
-    usage: /sellall [material]
-  zyreshop:
-    description: ZyreShop administration
-    usage: /zyreshop reload
+    description: Sell everything the shop buys
+    usage: /sellall [item]
+    permission: astershop.sellall
+  sellhand:
+    description: Sell the items in your hand
+    permission: astershop.sellhand
+  sellgui:
+    description: Open a chest and sell what you put in
+    permission: astershop.sellgui
+  worth:
+    description: See what the item in your hand sells for
+    permission: astershop.worth
+  astershop:
+    aliases: [zyreshop]
+    description: Reload the shop
+    usage: /astershop reload
+    permission: astershop.admin
 permissions:
-  zyreshop.use:
-    default: true
-  zyreshop.sellall:
-    default: true
-  zyreshop.admin:
-    default: op
-  zyreshop.bypasscooldown:
-    default: op
+  astershop.use: {default: true}
+  astershop.sellall: {default: true}
+  astershop.sellhand: {default: true}
+  astershop.sellgui: {default: true}
+  astershop.worth: {default: true}
+  astershop.admin: {default: op}
+  astershop.bypasscooldown: {default: op}
+  # Permissions from before the rename keep working.
+  zyreshop.admin: {default: false, children: {astershop.admin: true}}
+  zyreshop.bypasscooldown: {default: false, children: {astershop.bypasscooldown: true}}
