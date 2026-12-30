@@ -1,14 +1,20 @@
-package fun.zyremc.shop;
+package io.github.n7onx.astershop;
 
+import io.github.n7onx.astershop.util.Text;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.permissions.PermissionAttachmentInfo;
 
 import java.io.File;
 import java.text.DecimalFormat;
@@ -16,16 +22,19 @@ import java.util.*;
 import java.util.logging.Level;
 
 final class ShopManager {
-    private final ZyreShopPlugin plugin;
+    private final AsterShop plugin;
     private final EconomyBridge economy;
     private final Map<String, Category> categories = new LinkedHashMap<String, Category>();
     private final Map<UUID, MenuSession> sessions = new HashMap<UUID, MenuSession>();
     private final Map<UUID, Long> cooldowns = new HashMap<UUID, Long>();
     private DecimalFormat moneyFormat = new DecimalFormat("#,##0.##");
     private YamlConfiguration gui;
+    private final Map<Material, Double> sellPrices = new EnumMap<>(Material.class);
+    /** What it costs to buy or craft each item from the shop. Empty when prevent-exploits is off. */
+    private final Map<Material, Double> cheapest = new EnumMap<>(Material.class);
     private int itemCount;
 
-    ShopManager(ZyreShopPlugin plugin, EconomyBridge economy) {
+    ShopManager(AsterShop plugin, EconomyBridge economy) {
         this.plugin = plugin;
         this.economy = economy;
     }
@@ -33,12 +42,15 @@ final class ShopManager {
     void reload() {
         categories.clear();
         sessions.clear();
+        sellPrices.clear();
+        cheapest.clear();
         itemCount = 0;
         gui = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "gui.yml"));
         moneyFormat = new DecimalFormat(plugin.getConfig().getString("settings.decimal-format", "#,##0.##"));
+        Prices prices = new Prices();
         File shopsFile = new File(plugin.getDataFolder(), "shops.yml");
         YamlConfiguration shops = YamlConfiguration.loadConfiguration(shopsFile);
-        int generated = new AutoCatalog(plugin).addMissing(shopsFile, shops);
+        int generated = new AutoCatalog(plugin, prices).addMissing(shopsFile, shops);
         if (generated > 0) plugin.getLogger().info("Added " + generated + " safe vanilla items to shops.yml. Existing prices were not changed.");
         ConfigurationSection configuredCategories = plugin.getConfig().getConfigurationSection("categories");
         if (configuredCategories == null) return;
@@ -49,8 +61,8 @@ final class ShopManager {
             Material icon = MaterialCompat.resolve(c.getString("icon", "CHEST"));
             if (icon == null) icon = Material.CHEST;
             String title = shops.getString(id + ".title", "&8Shop: " + id);
-            Category category = new Category(id.toLowerCase(), c.getInt("slot", 0), Chat.color(c.getString("name", id)), icon,
-                    Chat.color(c.getStringList("lore")), Chat.color(title));
+            Category category = new Category(id.toLowerCase(), c.getInt("slot", 0), c.getString("name", id), icon,
+                    c.getStringList("lore"), title);
             ConfigurationSection items = shops.getConfigurationSection(id + ".items");
             if (items != null) {
                 for (String itemId : items.getKeys(false)) {
@@ -62,7 +74,7 @@ final class ShopManager {
                         plugin.getLogger().info("Skipping unsupported/non-item material in " + id + ": " + aliases);
                         continue;
                     }
-                    String display = Chat.color(i.getString("name", Chat.pretty(itemId)));
+                    String display = i.getString("name", MaterialCompat.pretty(itemId));
                     ShopItem item = new ShopItem(itemId, id, aliases, material, display, i.getDouble("buy", -1), i.getDouble("sell", -1));
                     category.items.add(item);
                     itemCount++;
@@ -70,6 +82,65 @@ final class ShopManager {
             }
             categories.put(category.id, category);
         }
+        setSellPrices(prices);
+    }
+
+    /** Collects what the shop pays per material, lowered where buying and crafting would make money from nothing. */
+    private void setSellPrices(Prices prices) {
+        Map<Material, Double> buy = new EnumMap<>(Material.class);
+        for (Category category : categories.values()) {
+            for (ShopItem item : category.items) {
+                if (item.buy >= 0) buy.merge(item.material, item.buy, Math::min);
+                if (item.sell >= 0) sellPrices.merge(item.material, item.sell, Math::max);
+            }
+        }
+        if (!plugin.getConfig().getBoolean("settings.prevent-exploits")) return;
+        cheapest.putAll(prices.cheapest(buy));
+        for (Map.Entry<Material, Double> entry : sellPrices.entrySet()) {
+            double cost = cheapest.getOrDefault(entry.getKey(), Double.POSITIVE_INFINITY);
+            if (entry.getValue() <= cost + 1e-9) continue;
+            plugin.getLogger().warning(entry.getKey() + " sells for " + entry.getValue() + " but can be bought or crafted from the shop for "
+                    + String.format(Locale.ROOT, "%.2f", cost) + ". Paying that instead. Fix the prices in shops.yml.");
+        }
+    }
+
+    /** @return what this player gets for one, or -1 if the shop doesn't buy it */
+    private double sellPrice(Player player, Material material) {
+        Double price = sellPrices.get(material);
+        if (price == null) return -1;
+        // Never more than it costs to get from the shop, whatever multiplier the player has.
+        return Math.min(price * multiplier(player), cheapest.getOrDefault(material, Double.POSITIVE_INFINITY));
+    }
+
+    /** The best astershop.multiplier.N permission, where N is a percentage: 150 pays 1.5 times as much. */
+    private double multiplier(Player player) {
+        double best = 100;
+        for (PermissionAttachmentInfo info : player.getEffectivePermissions()) {
+            if (!info.getValue() || !info.getPermission().startsWith("astershop.multiplier.")) continue;
+            try {
+                best = Math.max(best, Integer.parseInt(info.getPermission().substring(21)));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return best / 100;
+    }
+
+    void closeMenus() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            Inventory top = player.getOpenInventory().getTopInventory();
+            MenuSession session = sessions.get(player.getUniqueId());
+            if (top.getHolder(false) instanceof SellMenu) {
+                // The close event no longer reaches this plugin while it is being disabled.
+                giveBack(player, top);
+                player.closeInventory();
+            } else if (session != null && session.inventory.equals(top)) player.closeInventory();
+        }
+        sessions.clear();
+    }
+
+    void forget(Player player) {
+        sessions.remove(player.getUniqueId());
+        cooldowns.remove(player.getUniqueId());
     }
 
     int getItemCount() { return itemCount; }
@@ -79,7 +150,7 @@ final class ShopManager {
 
     void openCategories(Player player) {
         int size = normalizedSize(guiInt("menus.categories.size", plugin.getConfig().getInt("settings.rows", 3) * 9));
-        Inventory inventory = Bukkit.createInventory(null, size, trimTitle(guiText("menus.categories.title", plugin.getConfig().getString("settings.title", "&8ZyreMC Shop"))));
+        Inventory inventory = Bukkit.createInventory(null, size, Text.of(guiText("menus.categories.title", plugin.getConfig().getString("settings.title", "&8Shop"))));
         fill(inventory, "menus.categories.filler");
         MenuSession session = new MenuSession(MenuType.CATEGORIES, null, 0, inventory);
         for (Category category : categories.values()) {
@@ -94,7 +165,7 @@ final class ShopManager {
     }
 
     boolean openCategory(Player player, String categoryId, int page) {
-        Category category = categories.get(categoryId.toLowerCase());
+        Category category = categoryId.startsWith("search:") ? search(categoryId.substring(7)) : categories.get(categoryId.toLowerCase());
         if (category == null) return false;
         int size = normalizedSize(guiInt("menus.category.size", 54));
         List<Integer> contentSlots = guiSlots("menus.category.content-slots", defaultContentSlots(size));
@@ -102,10 +173,10 @@ final class ShopManager {
         int maxPage = Math.max(0, (category.items.size() - 1) / pageSize);
         page = Math.max(0, Math.min(maxPage, page));
         Map<String, String> placeholders = new HashMap<String, String>();
-        placeholders.put("{category}", Chat.strip(category.name));
+        placeholders.put("{category}", Text.plain(category.name));
         placeholders.put("{page}", String.valueOf(page + 1));
         placeholders.put("{pages}", String.valueOf(maxPage + 1));
-        Inventory inventory = Bukkit.createInventory(null, size, trimTitle(apply(guiText("menus.category.title", "&8Shop: &f{category} &7({page}/{pages})"), placeholders)));
+        Inventory inventory = Bukkit.createInventory(null, size, Text.of(apply(guiText("menus.category.title", "&8Shop: &f{category} &7({page}/{pages})"), placeholders)));
         fill(inventory, "menus.category.filler");
         MenuSession session = new MenuSession(MenuType.ITEMS, category.id, page, inventory);
         int from = page * pageSize;
@@ -128,10 +199,29 @@ final class ShopManager {
         return true;
     }
 
+    private Category search(String text) {
+        Category results = new Category("search:" + text, -1, "Search", Material.COMPASS, List.of(), "");
+        Set<Material> seen = new HashSet<>();
+        String wanted = text.toLowerCase(Locale.ROOT);
+        for (Category category : categories.values()) {
+            for (ShopItem item : category.items) {
+                String name = Text.plain(item.displayName).toLowerCase(Locale.ROOT);
+                boolean match = name.contains(wanted) || item.material.name().toLowerCase(Locale.ROOT).replace('_', ' ').contains(wanted);
+                if (match && seen.add(item.material)) results.items.add(item);
+            }
+        }
+        return results;
+    }
+
+    void openSearch(Player player, String text) {
+        if (search(text).items.isEmpty()) message(player, "nothing-found", "%search%", text);
+        else openCategory(player, "search:" + text, 0);
+    }
+
     void openTransaction(Player player, ShopItem item, String categoryId, int page) {
         int size = normalizedSize(guiInt("menus.trade.size", 45));
         Map<String, String> base = itemPlaceholders(player, item, 1);
-        Inventory inventory = Bukkit.createInventory(null, size, trimTitle(apply(guiText("menus.trade.title", "&8Trade: &f{item}"), base)));
+        Inventory inventory = Bukkit.createInventory(null, size, Text.of(apply(guiText("menus.trade.title", "&8Trade: &f{item}"), base)));
         fill(inventory, "menus.trade.filler");
 
         int itemSlot = guiInt("menus.trade.item.slot", 13);
@@ -157,7 +247,7 @@ final class ShopManager {
         sessions.put(player.getUniqueId(), new MenuSession(MenuType.TRANSACTION, categoryId, page, inventory, item));
     }
 
-    void handleClick(Player player, int rawSlot, boolean left, boolean right, boolean shift) {
+    void handleClick(Player player, int rawSlot) {
         MenuSession session = sessions.get(player.getUniqueId());
         if (session == null) return;
         if (session.type == MenuType.CATEGORIES) {
@@ -210,11 +300,7 @@ final class ShopManager {
         ItemStack stack = new ItemStack(item.material, amount);
         if (!canFit(player, stack)) { message(player, "inventory-full"); failSound(player); return; }
         if (!economy.withdraw(player, total)) { message(player, "economy-missing"); return; }
-        Map<Integer, ItemStack> leftovers = player.getInventory().addItem(stack);
-        if (!leftovers.isEmpty()) {
-            economy.deposit(player, total);
-            message(player, "inventory-full"); return;
-        }
+        player.getInventory().addItem(stack);
         message(player, "bought", "%amount%", String.valueOf(amount), "%item%", item.displayName, "%price%", format(total));
         successSound(player);
         log(player, "BUY", item, amount, total);
@@ -222,14 +308,14 @@ final class ShopManager {
     }
 
     private void sell(Player player, ShopItem item, int amount) {
-        if (item.sell < 0) { message(player, "sell-disabled"); return; }
-        if (amount <= 0) { message(player, "nothing-to-sell"); return; }
-        int removed = remove(player, item.material, amount);
+        double each = sellPrice(player, item.material);
+        if (each < 0) { message(player, "sell-disabled"); return; }
+        int removed = amount <= 0 ? 0 : remove(player, item.material, amount);
         if (removed <= 0) { message(player, "nothing-to-sell"); failSound(player); return; }
-        double total = item.sell * removed;
+        double total = cents(each * removed);
         if (!economy.deposit(player, total)) {
             player.getInventory().addItem(new ItemStack(item.material, removed));
-            message(player, "economy-missing"); return;
+            message(player, "deposit-failed"); return;
         }
         message(player, "sold", "%amount%", String.valueOf(removed), "%item%", item.displayName, "%price%", format(total));
         successSound(player);
@@ -237,65 +323,114 @@ final class ShopManager {
         closeIfConfigured(player);
     }
 
-    double sellAll(Player player, String materialFilter) {
-        Material filter = materialFilter == null ? null : MaterialCompat.resolve(materialFilter);
-        Map<Material, ShopItem> sellable = new HashMap<Material, ShopItem>();
-        for (Category category : categories.values()) {
-            for (ShopItem item : category.items) if (item.sell >= 0 && !sellable.containsKey(item.material)) sellable.put(item.material, item);
-        }
+    private static double cents(double value) {
+        return Math.floor(value * 100 + 1e-6) / 100;
+    }
+
+    /** Sells everything sellable in these slots and empties them. Leaves the slots alone if the payment fails. */
+    private boolean sellSlots(Player player, ItemStack[] slots, Material filter) {
         double total = 0;
-        int totalItems = 0;
-        ItemStack[] contents = player.getInventory().getContents();
-        for (int slot = 0; slot < contents.length; slot++) {
-            ItemStack stack = contents[slot];
-            if (stack == null || stack.getType() == Material.AIR) continue;
-            if (filter != null && stack.getType() != filter) continue;
-            ShopItem item = sellable.get(stack.getType());
-            if (item == null) continue;
-            if (!plugin.getConfig().getBoolean("settings.sell-damaged-items", false) && stack.getDurability() > 0) continue;
-            total += item.sell * stack.getAmount();
-            totalItems += stack.getAmount();
-            contents[slot] = null;
+        int amount = 0;
+        List<Integer> sold = new ArrayList<>();
+        for (int slot = 0; slot < slots.length; slot++) {
+            ItemStack stack = slots[slot];
+            if (stack == null || stack.isEmpty() || (filter != null && stack.getType() != filter)) continue;
+            double each = sellPrice(player, stack.getType());
+            if (each < 0 || !isPlain(stack)) continue;
+            total += each * stack.getAmount();
+            amount += stack.getAmount();
+            sold.add(slot);
         }
-        if (totalItems == 0) { message(player, "nothing-to-sell"); return 0; }
-        if (!economy.deposit(player, total)) { message(player, "economy-missing"); return 0; }
-        player.getInventory().setContents(contents);
-        message(player, "sold", "%amount%", String.valueOf(totalItems), "%item%", "items", "%price%", format(total));
+        total = cents(total);
+        if (amount == 0) { message(player, "nothing-to-sell"); failSound(player); return false; }
+        if (!economy.deposit(player, total)) { message(player, "deposit-failed"); return false; }
+        for (int slot : sold) slots[slot] = null;
+        message(player, "sold", "%amount%", String.valueOf(amount), "%item%", amount == 1 ? "item" : "items", "%price%", format(total));
         successSound(player);
-        return total;
+        if (plugin.getConfig().getBoolean("settings.log-transactions", true)) {
+            plugin.getLogger().info(player.getName() + " SELL " + amount + " items for " + total);
+        }
+        return true;
+    }
+
+    void sellAll(Player player, String materialFilter) {
+        Material filter = materialFilter == null ? null : MaterialCompat.resolve(materialFilter);
+        if (materialFilter != null && filter == null) { message(player, "nothing-found", "%search%", materialFilter); return; }
+        ItemStack[] contents = player.getInventory().getStorageContents();
+        if (sellSlots(player, contents, filter)) player.getInventory().setStorageContents(contents);
+    }
+
+    void sellHand(Player player) {
+        ItemStack[] hand = {player.getInventory().getItemInMainHand()};
+        if (sellSlots(player, hand, null)) player.getInventory().setItemInMainHand(null);
+    }
+
+    void openSellMenu(Player player) {
+        player.openInventory(new SellMenu(Text.of(guiText("text.sell-title", "<dark_gray>Put items here to sell"))).getInventory());
+    }
+
+    void sellContents(Player player, Inventory inventory) {
+        if (inventory.isEmpty()) return;
+        ItemStack[] contents = inventory.getContents();
+        if (sellSlots(player, contents, null)) inventory.setContents(contents);
+        giveBack(player, inventory);
+    }
+
+    private void giveBack(Player player, Inventory inventory) {
+        for (ItemStack item : inventory.getContents()) {
+            if (item == null) continue;
+            for (ItemStack left : player.getInventory().addItem(item).values()) {
+                player.getWorld().dropItem(player.getLocation(), left, drop -> drop.setOwner(player.getUniqueId()));
+            }
+        }
+        inventory.clear();
+    }
+
+    void worth(Player player) {
+        ItemStack hand = player.getInventory().getItemInMainHand();
+        double each = hand.isEmpty() || !isPlain(hand) ? -1 : sellPrice(player, hand.getType());
+        if (each < 0) message(player, "sell-disabled");
+        else message(player, "worth", "%item%", MaterialCompat.pretty(hand.getType().name()), "%price%", format(each),
+                "%total%", format(cents(each * hand.getAmount())), "%amount%", String.valueOf(hand.getAmount()));
     }
 
     private int count(Player player, Material material) {
         int total = 0;
-        for (ItemStack stack : player.getInventory().getContents()) {
-            if (stack != null && stack.getType() == material && allowedDamage(stack)) total += stack.getAmount();
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack != null && stack.getType() == material && isPlain(stack)) total += stack.getAmount();
         }
         return total;
     }
 
     private int remove(Player player, Material material, int wanted) {
         int remaining = wanted;
-        ItemStack[] contents = player.getInventory().getContents();
+        ItemStack[] contents = player.getInventory().getStorageContents();
         for (int slot = 0; slot < contents.length && remaining > 0; slot++) {
             ItemStack stack = contents[slot];
-            if (stack == null || stack.getType() != material || !allowedDamage(stack)) continue;
+            if (stack == null || stack.getType() != material || !isPlain(stack)) continue;
             int take = Math.min(remaining, stack.getAmount());
             stack.setAmount(stack.getAmount() - take);
             remaining -= take;
             if (stack.getAmount() <= 0) contents[slot] = null;
         }
-        player.getInventory().setContents(contents);
+        player.getInventory().setStorageContents(contents);
         return wanted - remaining;
     }
 
-    private boolean allowedDamage(ItemStack stack) {
-        return plugin.getConfig().getBoolean("settings.sell-damaged-items", false) || stack.getDurability() == 0;
+    /** Named, enchanted and filled items are worth more than the shop pays, so they are never sold. */
+    private boolean isPlain(ItemStack stack) {
+        ItemStack compare = stack;
+        if (plugin.getConfig().getBoolean("settings.sell-damaged-items", false) && stack.getItemMeta() instanceof Damageable) {
+            compare = stack.clone();
+            compare.editMeta(Damageable.class, meta -> meta.setDamage(0));
+        }
+        return compare.isSimilar(ItemStack.of(stack.getType()));
     }
 
     private boolean canFit(Player player, ItemStack wanted) {
         int remaining = wanted.getAmount();
-        for (ItemStack stack : player.getInventory().getContents()) {
-            if (stack == null || stack.getType() == Material.AIR) remaining -= wanted.getMaxStackSize();
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack == null || stack.isEmpty()) remaining -= wanted.getMaxStackSize();
             else if (stack.isSimilar(wanted)) remaining -= Math.max(0, stack.getMaxStackSize() - stack.getAmount());
             if (remaining <= 0) return true;
         }
@@ -303,7 +438,7 @@ final class ShopManager {
     }
 
     private boolean checkCooldown(Player player) {
-        if (player.hasPermission("zyreshop.bypasscooldown")) return true;
+        if (player.hasPermission("astershop.bypasscooldown")) return true;
         long now = System.currentTimeMillis();
         long delay = plugin.getConfig().getLong("settings.transaction-cooldown-ms", 250L);
         Long previous = cooldowns.get(player.getUniqueId());
@@ -336,7 +471,7 @@ final class ShopManager {
         if (!guiBool(path + ".enabled", true)) return;
         Map<String, String> ph = itemPlaceholders(player, item, amount);
         ph.put("{amount}", String.valueOf(amount));
-        double unit = buy ? item.buy : item.sell;
+        double unit = buy ? item.buy : sellPrice(player, item.material);
         ph.put("{total}", unit >= 0 ? format(unit * amount) : guiText("text.unavailable", "Unavailable"));
         Material fallback = MaterialCompat.resolve(buy ? "LIME_STAINED_GLASS_PANE,STAINED_GLASS_PANE" : "RED_STAINED_GLASS_PANE,STAINED_GLASS_PANE");
         setGuiButton(inventory, path, -1, fallback, ph);
@@ -351,15 +486,16 @@ final class ShopManager {
 
     private Map<String, String> itemPlaceholders(Player player, ShopItem item, int amount) {
         Map<String, String> ph = new HashMap<String, String>();
-        ph.put("{item}", Chat.strip(item.displayName));
+        ph.put("{item}", Text.plain(item.displayName));
         ph.put("{material}", item.material.name());
         ph.put("{buy}", item.buy >= 0 ? format(item.buy) : guiText("text.unavailable", "Unavailable"));
-        ph.put("{sell}", item.sell >= 0 ? format(item.sell) : guiText("text.unavailable", "Unavailable"));
+        double sell = sellPrice(player, item.material);
+        ph.put("{sell}", sell >= 0 ? format(sell) : guiText("text.unavailable", "Unavailable"));
         ph.put("{balance}", format(economy.balance(player)));
         ph.put("{owned}", String.valueOf(count(player, item.material)));
         ph.put("{amount}", String.valueOf(amount));
         ph.put("{total}", item.buy >= 0 ? format(item.buy * amount) : guiText("text.unavailable", "Unavailable"));
-        ph.put("{receive}", item.sell >= 0 ? format(item.sell * amount) : guiText("text.unavailable", "Unavailable"));
+        ph.put("{receive}", sell >= 0 ? format(cents(sell * amount)) : guiText("text.unavailable", "Unavailable"));
         return ph;
     }
 
@@ -387,40 +523,43 @@ final class ShopManager {
         return material == null || !material.isItem() ? (fallback == null ? Material.STONE : fallback) : material;
     }
 
-    private String guiText(String path, String fallback) { return Chat.color(gui.getString(path, fallback)); }
+    private String guiText(String path, String fallback) { return gui.getString(path, fallback); }
     private int guiInt(String path, int fallback) { return gui.getInt(path, fallback); }
     private boolean guiBool(String path, boolean fallback) { return gui.getBoolean(path, fallback); }
 
     private List<String> guiLore(String path, List<String> fallback, Map<String, String> placeholders) {
         List<String> source = gui.isList(path) ? gui.getStringList(path) : fallback;
         List<String> result = new ArrayList<String>();
-        for (String line : source) result.add(apply(Chat.color(line), placeholders));
+        for (String line : source) result.add(apply(line, placeholders));
         return result;
     }
 
     private String apply(String value, Map<String, String> placeholders) {
         String out = value == null ? "" : value;
         for (Map.Entry<String, String> entry : placeholders.entrySet()) out = out.replace(entry.getKey(), entry.getValue());
-        return Chat.color(out);
+        return out;
     }
 
     private ItemStack createItem(Material material, String name, List<String> lore) {
         Material safe = material;
         if (safe == null || !safe.isItem()) safe = Material.STONE;
-        ItemStack item = new ItemStack(safe, 1);
-        ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.setDisplayName(name);
-            if (lore != null && !lore.isEmpty()) meta.setLore(lore);
-            item.setItemMeta(meta);
-        }
+        ItemStack item = ItemStack.of(safe);
+        item.editMeta(meta -> {
+            meta.displayName(Text.item(name));
+            if (lore != null) meta.lore(Text.items(lore));
+        });
         return item;
     }
 
-    void message(Player player, String key, String... replacements) {
-        String value = plugin.getConfig().getString("messages." + key, key);
-        for (int i = 0; i + 1 < replacements.length; i += 2) value = value.replace(replacements[i], replacements[i + 1]);
-        player.sendMessage(Chat.color(plugin.getConfig().getString("messages.prefix", "") + value));
+    void message(CommandSender to, String key, String... replacements) {
+        Object[] pairs = new Object[replacements.length];
+        for (int i = 0; i < pairs.length; i++) {
+            // Item names come from shops.yml and may be coloured. The rest is plain text.
+            if (i % 2 == 0) pairs[i] = replacements[i].replace("%", "");
+            else pairs[i] = replacements[i - 1].equals("%item%") ? Text.of(replacements[i]) : replacements[i];
+        }
+        Component text = Text.of(plugin.getConfig().getString("messages." + key), pairs);
+        to.sendMessage(Text.of(plugin.getConfig().getString("messages.prefix")).append(text));
     }
 
     String format(double value) {
@@ -433,19 +572,19 @@ final class ShopManager {
         if (plugin.getConfig().getBoolean("settings.close-after-transaction", false)) player.closeInventory();
     }
 
-    private void successSound(Player player) { play(player, "ENTITY_EXPERIENCE_ORB_PICKUP", "ORB_PICKUP", 1.2F); }
-    private void failSound(Player player) { play(player, "ENTITY_VILLAGER_NO", "VILLAGER_NO", 1.0F); }
+    private void successSound(Player player) { play(player, "sounds.success", 1.2F); }
+    private void failSound(Player player) { play(player, "sounds.failure", 1.0F); }
 
-    private void play(Player player, String modern, String legacy, float pitch) {
+    private void play(Player player, String path, float pitch) {
         if (!plugin.getConfig().getBoolean("settings.sounds", true)) return;
-        try { player.playSound(player.getLocation(), Sound.valueOf(modern), 0.7F, pitch); }
-        catch (Throwable ignored) {
-            try { player.playSound(player.getLocation(), Sound.valueOf(legacy), 0.7F, pitch); } catch (Throwable ignoredAgain) {}
+        for (String name : gui.getString(path, "").split(",")) {
+            for (Sound sound : Registry.SOUND_EVENT) {
+                NamespacedKey key = Registry.SOUND_EVENT.getKey(sound);
+                if (key == null || !key.getKey().replace('.', '_').equalsIgnoreCase(name.trim().replace('.', '_'))) continue;
+                player.playSound(player.getLocation(), sound, 0.7F, pitch);
+                return;
+            }
         }
-    }
-
-    private String trimTitle(String title) {
-        return title.length() > 32 ? title.substring(0, 32) : title;
     }
 
     private void log(Player player, String action, ShopItem item, int amount, double total) {

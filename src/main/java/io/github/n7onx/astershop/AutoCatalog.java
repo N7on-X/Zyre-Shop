@@ -1,4 +1,4 @@
-package fun.zyremc.shop;
+package io.github.n7onx.astershop;
 
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -9,10 +9,13 @@ import java.util.*;
 
 /** Adds safe vanilla materials that are missing from shops.yml without overwriting owner edits. */
 final class AutoCatalog {
-    private final ZyreShopPlugin plugin;
+    private final AsterShop plugin;
 
-    AutoCatalog(ZyreShopPlugin plugin) {
+    private final Prices prices;
+
+    AutoCatalog(AsterShop plugin, Prices prices) {
         this.plugin = plugin;
+        this.prices = prices;
     }
 
     int addMissing(File file, YamlConfiguration shops) {
@@ -37,6 +40,7 @@ final class AutoCatalog {
         ));
         blockedPatterns.addAll(upperList(plugin.getConfig().getStringList("auto-catalog.blocked-patterns")));
         Set<String> existing = collectExisting(shops);
+        Map<Material, Double> worth = prices.worth(sellPrices(shops));
         int added = 0;
 
         for (Material material : Material.values()) {
@@ -54,10 +58,14 @@ final class AutoCatalog {
             if (shops.contains(path)) continue;
 
             shops.set(path + ".material", name);
-            shops.set(path + ".buy", defaultBuy(category, name));
-            shops.set(path + ".sell", plugin.getConfig().getBoolean("auto-catalog.enable-generated-selling", false)
-                    ? defaultSell(category, name) : -1.0D);
+            // Never cheaper than what it can be turned into, or buying iron blocks and selling ingots makes money.
+            double buy = Math.max(defaultBuy(category, name), Math.ceil(worth.getOrDefault(material, 0.0) * 1.5));
+            double sell = plugin.getConfig().getBoolean("auto-catalog.enable-generated-selling", false)
+                    ? defaultSell(category, name) : -1.0D;
+            shops.set(path + ".buy", buy);
+            shops.set(path + ".sell", sell);
             shops.set(path + ".generated", true);
+            shops.set(path + ".generated-prices", Arrays.asList(buy, sell));
             existing.add(name);
             added++;
         }
@@ -78,11 +86,36 @@ final class AutoCatalog {
             org.bukkit.configuration.ConfigurationSection section = shops.getConfigurationSection(category + ".items");
             if (section == null) continue;
             for (String id : new ArrayList<String>(section.getKeys(false))) {
-                if (shops.getBoolean(category + ".items." + id + ".generated", false)) {
+                if (shops.getBoolean(category + ".items." + id + ".generated", false) && !edited(shops, category, id)) {
                     shops.set(category + ".items." + id, null);
                 }
             }
         }
+    }
+
+    /** Whether the owner changed a generated price. Entries made before 4.0 are compared with the old defaults. */
+    private boolean edited(YamlConfiguration shops, String category, String id) {
+        String path = category + ".items." + id;
+        String name = id.toUpperCase(Locale.ENGLISH);
+        double buy = shops.getDouble(path + ".buy");
+        double sell = shops.getDouble(path + ".sell");
+        List<Double> generated = shops.getDoubleList(path + ".generated-prices");
+        if (generated.size() == 2) return buy != generated.get(0) || sell != generated.get(1);
+        return buy != defaultBuy(category, name) || (sell != -1 && sell != defaultSell(category, name));
+    }
+
+    private Map<Material, Double> sellPrices(YamlConfiguration shops) {
+        Map<Material, Double> prices = new EnumMap<>(Material.class);
+        for (String category : shops.getKeys(false)) {
+            org.bukkit.configuration.ConfigurationSection items = shops.getConfigurationSection(category + ".items");
+            if (items == null) continue;
+            for (String id : items.getKeys(false)) {
+                Material material = MaterialCompat.resolve(items.getString(id + ".material", id));
+                double sell = items.getDouble(id + ".sell", -1);
+                if (material != null && sell >= 0) prices.merge(material, sell, Math::max);
+            }
+        }
+        return prices;
     }
 
     private Set<String> collectExisting(YamlConfiguration shops) {
@@ -111,6 +144,8 @@ final class AutoCatalog {
     private boolean isSafeCatalogItem(String name, Material material) {
         // Technical/non-obtainable states and duplicate block states.
         if (name.startsWith("POTTED_") || name.startsWith("WALL_") && name.endsWith("_TORCH")) return false;
+        // One ore can drop far more than it costs with Fortune.
+        if (name.endsWith("_ORE")) return false;
         if (name.contains("WALL_SIGN") || name.contains("WALL_HANGING_SIGN")) return false;
         if (name.endsWith("_WALL_BANNER") || name.endsWith("_WALL_SKULL") || name.endsWith("_WALL_HEAD")) return false;
         if (name.endsWith("_STEM") || name.endsWith("_CROP") || name.endsWith("_BUSH")) return false;

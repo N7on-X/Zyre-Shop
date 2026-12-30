@@ -1,6 +1,5 @@
+# Text accepts MiniMessage (<gradient:#38bdf8:#818cf8>), &a codes and &#rrggbb. The menus are in gui.yml.
 settings:
-  title: '&8ZyreMC Shop'
-  rows: 3
   currency-symbol: '$'
   decimal-format: '#,##0.##'
   transaction-cooldown-ms: 250
@@ -8,43 +7,29 @@ settings:
   close-after-transaction: false
   log-transactions: true
   sell-damaged-items: false
-  require-vault: true
+  # Pays less for items that could be bought or crafted from the shop for less than they sell for.
+  # Every lowered price is listed in the console on start.
+  prevent-exploits: true
+  # Players with astershop.multiplier.150 get 1.5 times the sell price, up to what the item costs in the shop.
 
 messages:
-  prefix: '&b&lZYRE &8» &f'
-  no-permission: '&cYou do not have permission.'
-  players-only: '&cOnly players can use this command.'
-  economy-missing: '&cNo Vault-compatible economy provider was found.'
-  reloaded: '&aZyreShop configuration reloaded.'
-  category-missing: '&cThat shop category does not exist.'
-  insufficient-money: '&cYou need &f%price% &cto buy this.'
-  inventory-full: '&cYour inventory is full.'
-  bought: '&aBought &f%amount%x %item% &afor &f%price%&a.'
-  sold: '&aSold &f%amount%x %item% &afor &f%price%&a.'
-  nothing-to-sell: '&cYou do not have any sellable items.'
-  sell-disabled: '&cThis item cannot be sold.'
-  buy-disabled: '&cThis item cannot be purchased.'
-  unsupported-item: '&cThat item is unavailable on this Minecraft version.'
-  cooldown: '&cPlease slow down.'
-
-buttons:
-  filler:
-    material: BLACK_STAINED_GLASS_PANE,STAINED_GLASS_PANE
-    name: ' '
-  back:
-    material: ARROW
-    name: '&cBack'
-    lore:
-      - '&7Return to categories.'
-  close:
-    material: BARRIER,REDSTONE_BLOCK
-    name: '&cClose'
-  previous:
-    material: PAPER
-    name: '&ePrevious Page'
-  next:
-    material: PAPER
-    name: '&eNext Page'
+  prefix: "<gradient:#4ade80:#22d3ee><bold>SHOP</bold></gradient> <dark_gray>» "
+  players-only: "<red>Only players can use this."
+  economy-missing: "<red>The shop needs an economy. Tell an admin."
+  deposit-failed: "<red>The economy refused the payment, so nothing was sold. Your balance may be at its limit."
+  reloaded: "<green>Reloaded."
+  admin-help: "<gray>Use <white>/astershop reload"
+  category-missing: "<red>That category does not exist."
+  nothing-found: "<red>Nothing found for <white>%search%<red>."
+  insufficient-money: "<red>You need <white>%price%<red> for this."
+  inventory-full: "<red>Your inventory is full."
+  bought: "<gray>You bought <white>%amount%x %item%<gray> for <green>%price%<gray>."
+  sold: "<gray>You sold <white>%amount%x %item%<gray> for <green>%price%<gray>."
+  worth: "<white>%item%<gray> sells for <green>%price%<gray>. Your %amount% are worth <green>%total%<gray>."
+  nothing-to-sell: "<red>There is nothing to sell. Named, enchanted and filled items are never sold."
+  sell-disabled: "<red>The shop doesn't buy this."
+  buy-disabled: "<red>The shop doesn't sell this."
+  cooldown: "<red>Slow down a little."
 
 categories:
   blocks:
@@ -121,6 +106,7 @@ categories:
       - '&eClick to browse'
 
 auto-catalog:
+  # Renews generated entries on start. Ones where you changed a price are kept.
   clean-generated-on-startup: true
 
   # Adds missing safe vanilla blocks/items to shops.yml on startup.

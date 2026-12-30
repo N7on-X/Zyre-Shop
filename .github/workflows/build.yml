@@ -1,50 +1,27 @@
-name: Build ZyreShop
+name: Build AsterShop
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
-
-permissions:
-  contents: read
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Set up Java 8
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: '25'
           cache: maven
 
-      - name: Verify project structure
-        shell: bash
-        run: |
-          test -f pom.xml || { echo 'pom.xml missing from repository root'; exit 1; }
-          test -d src/main/java || { echo 'src/main/java missing'; exit 1; }
-          test -d src/main/resources || { echo 'src/main/resources missing'; exit 1; }
+      - name: Build
+        run: mvn -B clean package
 
-      - name: Build plugin
-        run: mvn --batch-mode --update-snapshots clean package
-
-      - name: Locate plugin JAR
-        shell: bash
-        run: |
-          JAR_FILE=$(find target -maxdepth 1 -type f -name 'ZyreShop-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)
-          test -n "$JAR_FILE" || { echo 'Compiled ZyreShop JAR not found'; find target -type f -print; exit 1; }
-          echo "JAR_FILE=$JAR_FILE" >> "$GITHUB_ENV"
-
-      - name: Upload ZyreShop JAR
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
-          name: ZyreShop-JAR
-          path: ${{ env.JAR_FILE }}
-          if-no-files-found: error
-          retention-days: 30
+          name: AsterShop
+          path: target/AsterShop-*.jar
